@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>天下大乱 - 高速戦略ボードゲーム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Sawarabi+Mincho&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --wood-color: #e3c16f;
+            --bridge-color: #a0522d;
+            --bridge-building: #bc8f8f;
+        }
+        body {
+            background-color: #1a202c;
+            color: #e2e8f0;
+            font-family: 'Sawarabi Mincho', serif;
+            overflow-x: hidden;
+        }
+        .board {
+            display: grid;
+            grid-template-columns: repeat(9, 1fr);
+            grid-template-rows: repeat(9, 1fr);
+            gap: 1px;
+            background-color: #5d4037;
+            border: 4px solid #3e2723;
+            width: 100%;
+            max-width: 500px;
+            aspect-ratio: 1 / 1;
+            margin: 0 auto;
+        }
+        .cell {
+            background-color: var(--wood-color);
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .cell:hover { filter: brightness(1.1); }
+        .cell.river { background-color: #3498db; }
+        .cell.building { background-color: var(--bridge-building); }
+        .cell.bridge { background-color: var(--bridge-color); }
+        
+        .cell.last-move-from { background-color: rgba(255, 255, 255, 0.3) !important; }
+        .cell.last-move-to { background-color: rgba(255, 255, 255, 0.5) !important; border: 2px solid white; }
+
+        .piece {
+            width: 85%;
+            height: 85%;
+            clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 0.9rem;
+            user-select: none;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+        .piece.sente { background-color: #fef3c7; color: #1a202c; border: 2px solid #d97706; }
+        .piece.gote { background-color: #4a5568; color: #f7fafc; border: 2px solid #2d3748; transform: rotate(180deg); }
+        .piece.damaged { opacity: 0.6; border-style: dotted; filter: grayscale(0.8); clip-path: none; border-radius: 50%; }
+
+        .cell.selected { background-color: #fbbf24 !important; }
+        .cell.possible-move { background-color: rgba(251, 191, 36, 0.4); }
+        .cell.possible-attack { background-color: rgba(248, 113, 113, 0.5); }
+
+        /* Screens */
+        .screen-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+        }
+        .hidden { display: none !important; }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .animate-pop { animation: fadeIn 0.3s ease-out forwards; }
+    </style>
+</head>
+<body class="p-4">
+    <!-- Start Screen -->
+    <div id="start-screen" class="screen-overlay">
+        <div class="bg-gray-900 border-2 border-yellow-600 p-8 rounded-xl max-w-md w-full text-center animate-pop">
+            <h1 class="text-4xl font-bold text-yellow-500 mb-2">天下大乱</h1>
+            <p class="text-gray-400 mb-6 italic">九路盤、一瞬の油断が命取りとなる戦場</p>
+            
+            <div class="space-y-4 mb-8 text-left bg-gray-800 p-4 rounded border border-gray-700">
+                <div>
+                    <label class="block text-sm text-yellow-400 mb-1">対局モード</label>
+                    <select id="start-game-mode" class="w-full bg-gray-700 p-2 rounded text-white border border-gray-600">
+                        <option value="pve" selected>人間 vs AI</option>
+                        <option value="pvp">対人戦 (オフライン)</option>
+                        <option value="eve">AI vs AI (観戦)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm text-yellow-400 mb-1">AI 思考レベル</label>
+                    <select id="start-ai-level" class="w-full bg-gray-700 p-2 rounded text-white border border-gray-600">
+                        <option value="1">初級</option>
+                        <option value="2" selected>中級</option>
+                        <option value="3">上級</option>
+                    </select>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="w-full py-4 bg-yellow-600 hover:bg-yellow-500 text-white font-bold text-xl rounded-lg shadow-lg transition-transform hover:scale-105 active:scale-95">
+                いざ、出陣
+            </button>
+            <p class="mt-4 text-xs text-gray-500">※ルールは盤面横の解説を参照してください</p>
+        </div>
+    </div>
+
+    <!-- Result Screen -->
+    <div id="result-screen" class="screen-overlay hidden">
+        <div class="bg-gray-900 border-2 border-yellow-600 p-8 rounded-xl max-w-sm w-full text-center animate-pop">
+            <div id="result-winner-icon" class="text-6xl mb-4">👑</div>
+            <h2 id="result-title" class="text-3xl font-bold text-white mb-2">勝利！</h2>
+            <p id="result-message" class="text-gray-400 mb-8 font-serif">先手が敵の本陣を制しました。</p>
+            
+            <button onclick="resetToStart()" class="w-full py-3 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded mb-2">
+                タイトルへ戻る
+            </button>
+            <button onclick="startGame()" class="w-full py-3 bg-yellow-600 hover:bg-yellow-500 text-white font-bold rounded">
+                もう一度対局
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Main Content -->
+    <div class="max-w-6xl mx-auto">
+        <header class="text-center mb-4">
+            <h1 class="text-3xl font-bold text-yellow-500 mb-1">天下大乱：九路盤</h1>
+            <p class="text-gray-400 text-sm">9x9高速決戦 / 戦略的AI搭載</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-3 space-y-4">
+                <div class="bg-gray-800 p-4 rounded-lg shadow-lg">
+                    <h2 class="font-bold border-b border-gray-600 mb-3 text-yellow-500">戦況情報</h2>
+                    <div class="space-y-3">
+                        <div class="flex justify-between text-sm">
+                            <span class="text-gray-400">モード:</span>
+                            <span id="display-mode" class="text-white">-</span>
+                        </div>
+                        <div class="flex justify-between text-sm">
+                            <span class="text-gray-400">レベル:</span>
+                            <span id="display-level" class="text-white">-</span>
+                        </div>
+                        <button onclick="resetToStart()" class="w-full bg-red-900/50 hover:bg-red-800 text-red-200 py-1 rounded text-xs border border-red-700 transition">
+                            降参して戻る
+                        </button>
+                    </div>
+                </div>
+                
+                <div id="move-history" class="bg-gray-900 p-3 rounded h-64 overflow-y-auto text-[10px] font-mono border border-gray-700">
+                    <div class="text-gray-500 italic">対局記録なし</div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-5">
+                <div id="game-board" class="board"></div>
+                <div class="mt-4 flex justify-between items-center bg-gray-800 p-4 rounded-lg shadow-xl">
+                    <div id="turn-indicator" class="text-xl font-bold text-yellow-400">対局準備中...</div>
+                    <div id="ai-thinking" class="hidden text-sm animate-pulse text-blue-400">AI思考中...</div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-4">
+                <div class="bg-gray-800 p-4 rounded-lg h-full overflow-y-auto border border-gray-700">
+                    <h2 class="font-bold border-b border-gray-600 mb-3 text-yellow-500">駒の解説</h2>
+                    <div class="space-y-4 text-[11px] leading-relaxed">
+                        <div class="border-l-2 border-yellow-500 pl-2">
+                            <strong class="text-yellow-400">王 (王将)</strong>: 全方位1マス。取られたら敗北。
+                        </div>
+                        <div class="border-l-2 border-white pl-2">
+                            <strong class="text-gray-200">衛 (近衛兵)</strong>: 2回攻撃まで耐える。王の隣でダメージ肩代わり。HP1になると機動力消失。
+                        </div>
+                        <div class="border-l-2 border-orange-400 pl-2">
+                            <strong class="text-orange-400">弓 (弓兵)</strong>: 移動は前方1。攻撃は前方2マス先を射抜く（移動せず攻撃のみ）。
+                        </div>
+                        <div class="border-l-2 border-blue-400 pl-2">
+                            <strong class="text-blue-400">飛 (飛車) / 角 (角行) / 馬 (騎兵)</strong>: <span class="text-red-300">川を通過可能だが、川の上で停止不可</span>。
+                        </div>
+                        <div class="border-l-2 border-green-400 pl-2">
+                            <strong class="text-green-400">兵 (歩兵)</strong>: 前方1。川で停止すると「工事(building)」開始。敵地の工事現場へ移動すると橋が完成。
+                        </div>
+                        <div class="border-l-2 border-white/50 pl-2">
+                            <strong class="text-gray-400">昇進</strong>: 兵・馬は最奥に達すると「金」になる。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const BOARD_SIZE = 9;
+        const PIECES = {
+            KING: { id: 'O', char: '王', val: 10000 },
+            GUARD: { id: 'G', char: '衛', val: 300 },
+            HI: { id: 'H', char: '飛', val: 900 },
+            KAKU: { id: 'K', char: '角', val: 850 },
+            KIN: { id: 'Ki', char: '金', val: 600 },
+            GIN: { id: 'Gi', char: '銀', val: 550 },
+            YUMI: { id: 'Y', char: '弓', val: 450 },
+            UMA: { id: 'M', char: '馬', val: 400 },
+            HEI: { id: 'B', char: '兵', val: 100 }
+        };
+
+        let gameState = {
+            board: [],
+            terrain: [],
+            turn: 'sente',
+            selected: null,
+            possibleMoves: [],
+            lastMove: null,
+            isGameOver: false,
+            history: [],
+            gameMode: 'pve',
+            aiLevel: 2
+        };
+
+        let boardEl, turnEl, aiThinkingEl, historyEl;
+        
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playKomaSound(type = 'default') {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type === 'win' ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(type === 'win' ? 523 : 440, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(type === 'win' ? 1046 : 110, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function startGame() {
+            // UIから設定取得
+            gameState.gameMode = document.getElementById('start-game-mode').value;
+            gameState.aiLevel = parseInt(document.getElementById('start-ai-level').value);
+            
+            // UI表示更新
+            document.getElementById('display-mode').innerText = 
+                gameState.gameMode === 'pve' ? '人間 vs AI' : (gameState.gameMode === 'pvp' ? '対人戦' : 'AI観戦');
+            document.getElementById('display-level').innerText = 
+                ['初級', '中級', '上級'][gameState.aiLevel - 1];
+
+            // 画面切り替え
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            
+            initGame();
+        }
+
+        function resetToStart() {
+            document.getElementById('start-screen').classList.remove('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            gameState.isGameOver = true;
+        }
+
+        function initGame() {
+            gameState.board = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null));
+            gameState.terrain = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null));
+            gameState.turn = 'sente';
+            gameState.selected = null;
+            gameState.possibleMoves = [];
+            gameState.lastMove = null;
+            gameState.isGameOver = false;
+            gameState.history = [];
+            if (historyEl) historyEl.innerHTML = '<div class="text-gray-500 italic">対局開始</div>';
+
+            const riverRow = 4;
+            for(let c=0; c<BOARD_SIZE; c++) gameState.terrain[riverRow][c] = 'river';
+
+            setupSide('gote', 0, 1, 2);
+            setupSide('sente', 8, 7, 6);
+            render();
+            checkAiTurn();
+        }
+
+        function setupSide(side, r1, r2, r3) {
+            const c = 4;
+            gameState.board[r1][c] = { type: 'O', side, char: '王' };
+            gameState.board[r1][c-1] = { type: 'G', side, char: '衛', hp: 2 };
+            gameState.board[r1][c+1] = { type: 'G', side, char: '衛', hp: 2 };
+            gameState.board[r1][c-2] = { type: 'Ki', side, char: '金' };
+            gameState.board[r1][c+2] = { type: 'Ki', side, char: '金' };
+            gameState.board[r1][c-3] = { type: 'Gi', side, char: '銀' };
+            gameState.board[r1][c+3] = { type: 'Gi', side, char: '銀' };
+            gameState.board[r1][0] = { type: 'H', side, char: '飛' };
+            gameState.board[r1][8] = { type: 'K', side, char: '角' };
+
+            gameState.board[r2][1] = { type: 'M', side, char: '馬' };
+            gameState.board[r2][7] = { type: 'M', side, char: '馬' };
+            gameState.board[r2][3] = { type: 'Y', side, char: '弓' };
+            gameState.board[r2][5] = { type: 'Y', side, char: '弓' };
+            
+            for (let i = 0; i < BOARD_SIZE; i++) {
+                gameState.board[r3][i] = { type: 'B', side, char: '兵' };
+            }
+        }
+
+        function render() {
+            if (!boardEl) return;
+            boardEl.innerHTML = '';
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    const terrain = gameState.terrain[r][c];
+                    cell.className = `cell ${terrain || ''}`;
+                    
+                    if (gameState.lastMove) {
+                        if (gameState.lastMove.fromR === r && gameState.lastMove.fromC === c) cell.classList.add('last-move-from');
+                        if (gameState.lastMove.toR === r && gameState.lastMove.toC === c) cell.classList.add('last-move-to');
+                    }
+
+                    if (gameState.selected?.r === r && gameState.selected?.c === c) cell.classList.add('selected');
+                    const move = gameState.possibleMoves.find(m => m.r === r && m.c === c);
+                    if (move) cell.classList.add(move.type === 'attack' ? 'possible-attack' : 'possible-move');
+
+                    const p = gameState.board[r][c];
+                    if (p) {
+                        const pEl = document.createElement('div');
+                        pEl.className = `piece ${p.side} ${p.hp === 1 ? 'damaged' : ''}`;
+                        pEl.innerText = p.hp === 1 ? '傷' : p.char;
+                        cell.appendChild(pEl);
+                    }
+                    cell.onclick = () => handleCellClick(r, c);
+                    boardEl.appendChild(cell);
+                }
+            }
+            if (turnEl) turnEl.innerText = gameState.turn === 'sente' ? '先手' : '後手';
+        }
+
+        function handleCellClick(r, c) {
+            if (gameState.isGameOver) return;
+            if (gameState.gameMode === 'eve' || (gameState.gameMode === 'pve' && gameState.turn === 'gote')) return;
+
+            const move = gameState.possibleMoves.find(m => m.r === r && m.c === c);
+            if (move) {
+                executeMove(gameState.selected.r, gameState.selected.c, r, c);
+                return;
+            }
+
+            const piece = gameState.board[r][c];
+            if (piece && piece.side === gameState.turn) {
+                if (piece.type === 'B' && gameState.terrain[r][c] === 'building') {
+                    completeBridge(r, c);
+                    return;
+                }
+                gameState.selected = { r, c };
+                gameState.possibleMoves = calculateMoves(r, c, gameState.board);
+            } else {
+                gameState.selected = null;
+                gameState.possibleMoves = [];
+            }
+            render();
+        }
+
+        function calculateMoves(r, c, board) {
+            const piece = board[r][c];
+            if (!piece) return [];
+            let moves = [];
+            const dir = piece.side === 'sente' ? -1 : 1;
+
+            const flyOverPieces = ['M', 'H', 'K'];
+            const canFlyOverRiver = flyOverPieces.includes(piece.type);
+
+            const add = (nr, nc, attackOnly = false) => {
+                if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) return;
+                const ter = gameState.terrain[nr][nc];
+                const isRiverStop = (ter === 'river' || ter === 'building');
+                if (isRiverStop && canFlyOverRiver) return; 
+                if (isRiverStop && !canFlyOverRiver && piece.type !== 'B') return;
+
+                const target = board[nr][nc];
+                if (!target && !attackOnly) moves.push({ r: nr, c: nc, type: 'move' });
+                else if (target && target.side !== piece.side) {
+                    if (piece.type === 'G' && piece.hp === 1) return;
+                    moves.push({ r: nr, c: nc, type: 'attack' });
+                }
+            };
+
+            const slide = (dr, dc) => {
+                let nr = r + dr, nc = c + dc;
+                while (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
+                    const ter = gameState.terrain[nr][nc];
+                    const isRiverStop = (ter === 'river' || ter === 'building');
+                    const target = board[nr][nc];
+                    if (!target) {
+                        if (!isRiverStop) moves.push({ r: nr, c: nc, type: 'move' });
+                    } else { 
+                        if (target.side !== piece.side && !isRiverStop) {
+                            moves.push({ r: nr, c: nc, type: 'attack' });
+                        }
+                        break;
+                    }
+                    nr += dr; nc += dc;
+                }
+            };
+
+            switch (piece.type) {
+                case 'B': add(r + dir, c); break;
+                case 'O': for(let i=-1; i<=1; i++) for(let j=-1; j<=1; j++) if(i!==0 || j!==0) add(r+i, c+j, true); break;
+                case 'G': for(let i=-1; i<=1; i++) for(let j=-1; j<=1; j++) if(i!==0 || j!==0) add(r+i, c+j); break;
+                case 'Ki': [[dir,0],[dir,-1],[dir,1],[0,-1],[0,1],[-dir,0]].forEach(m=>add(r+m[0],c+m[1])); break;
+                case 'Gi': [[dir,0],[dir,-1],[dir,1],[-dir,-1],[-dir,1]].forEach(m=>add(r+m[0],c+m[1])); break;
+                case 'H': slide(1,0); slide(-1,0); slide(0,1); slide(0,-1); break;
+                case 'K': slide(1,1); slide(1,-1); slide(-1,1); slide(-1,-1); break;
+                case 'M': 
+                    [[dir*2,-1], [dir*2,1], [dir,-2], [dir,2], [-dir,-2], [-dir,2], [2,1], [2,-1], [-2,1], [-2,-1], [1,2], [1,-2], [-1,2], [-1,-2]].forEach(m=>add(r+m[0],c+m[1])); 
+                    break;
+                case 'Y': 
+                    add(r + dir, c);
+                    const targetR = r + (dir * 2);
+                    if (targetR >= 0 && targetR < BOARD_SIZE) {
+                        const target = board[targetR][c];
+                        if (target && target.side !== piece.side) moves.push({ r: targetR, c: c, type: 'attack' });
+                    }
+                    break;
+            }
+            return moves;
+        }
+
+        function executeMove(fr, fc, tr, tc) {
+            if (gameState.isGameOver) return;
+            playKomaSound();
+            const piece = gameState.board[fr][fc];
+            const target = gameState.board[tr][tc];
+            const isYumiShot = piece.type === 'Y' && Math.abs(fr - tr) === 2;
+
+            gameState.lastMove = { fromR: fr, fromC: fc, toR: tr, toC: tc };
+            gameState.history.unshift(`${gameState.turn === 'sente' ? '▲' : '△'}${piece.char}(${fc},${fr})${isYumiShot ? '射' : '→'}(${tc},${tr})`);
+            updateHistoryUI();
+
+            if (piece.type === 'B') {
+                if (gameState.terrain[tr][tc] === 'river') gameState.terrain[tr][tc] = 'building';
+                else if (gameState.terrain[tr][tc] === 'building') {
+                    gameState.terrain[tr][tc] = 'bridge';
+                    gameState.history.unshift(`架橋！`);
+                }
+            }
+
+            if (target) {
+                if (target.type === 'G' && target.hp === 2) {
+                    const k = findKing(target.side, gameState.board);
+                    if (k && Math.max(Math.abs(tr-k.r), Math.abs(tc-k.c)) === 1) {
+                        target.hp = 1; 
+                        finalizeTurn(); return;
+                    }
+                }
+                if (target.type === 'O') {
+                    render();
+                    showResult(gameState.turn);
+                    return;
+                }
+                if (!isYumiShot) {
+                    gameState.board[tr][tc] = piece;
+                    gameState.board[fr][fc] = null;
+                } else {
+                    gameState.board[tr][tc] = null;
+                }
+            } else {
+                gameState.board[tr][tc] = piece;
+                gameState.board[fr][fc] = null;
+            }
+
+            const p = gameState.board[tr][tc];
+            if (p && (p.type === 'B' || p.type === 'M')) {
+                if (tr === (p.side === 'sente' ? 0 : BOARD_SIZE - 1)) {
+                    p.type = 'Ki'; p.char = '金';
+                }
+            }
+            finalizeTurn();
+        }
+
+        function showResult(winner) {
+            gameState.isGameOver = true;
+            playKomaSound('win');
+            
+            const screen = document.getElementById('result-screen');
+            const title = document.getElementById('result-title');
+            const message = document.getElementById('result-message');
+            const icon = document.getElementById('result-winner-icon');
+            
+            screen.classList.remove('hidden');
+            
+            const isPlayerSente = gameState.gameMode === 'pve';
+            
+            if (winner === 'sente') {
+                title.innerText = "先手 の 勝利！";
+                icon.innerText = "🏯";
+                message.innerText = "見事、敵陣を打ち破り天下を平定しました。";
+            } else {
+                title.innerText = "後手 の 勝利！";
+                icon.innerText = "🔥";
+                message.innerText = "無念。敵の策略により陣地が崩壊しました。";
+            }
+        }
+
+        function completeBridge(r, c) {
+            playKomaSound();
+            gameState.terrain[r][c] = 'bridge';
+            gameState.history.unshift(`工事完了(${c},${r})`);
+            updateHistoryUI();
+            finalizeTurn();
+        }
+
+        function finalizeTurn() {
+            gameState.turn = gameState.turn === 'sente' ? 'gote' : 'sente';
+            gameState.selected = null;
+            gameState.possibleMoves = [];
+            render();
+            if (!gameState.isGameOver) setTimeout(checkAiTurn, 400);
+        }
+
+        function checkAiTurn() {
+            if (gameState.isGameOver) return;
+            if (gameState.gameMode === 'eve' || (gameState.gameMode === 'pve' && gameState.turn === 'gote')) aiMoveSequence();
+        }
+
+        async function aiMoveSequence() {
+            if (aiThinkingEl) aiThinkingEl.classList.remove('hidden');
+            await new Promise(r => setTimeout(r, 600));
+            
+            let buildingFound = false;
+            for(let r=0; r<BOARD_SIZE; r++) {
+                for(let c=0; c<BOARD_SIZE; c++) {
+                    const p = gameState.board[r][c];
+                    if (p && p.side === gameState.turn && p.type === 'B' && gameState.terrain[r][c] === 'building') {
+                        completeBridge(r, c);
+                        buildingFound = true; break;
+                    }
+                }
+                if(buildingFound) break;
+            }
+
+            if (!buildingFound) {
+                const move = getBestMove(gameState.turn, gameState.aiLevel);
+                if (move) executeMove(move.fr, move.fc, move.tr, move.tc);
+                else finalizeTurn();
+            }
+            if (aiThinkingEl) aiThinkingEl.classList.add('hidden');
+        }
+
+        function getBestMove(side, level) {
+            const allMoves = [];
+            for(let r=0; r<BOARD_SIZE; r++) {
+                for(let c=0; c<BOARD_SIZE; c++) {
+                    const p = gameState.board[r][c];
+                    if (p && p.side === side) {
+                        const moves = calculateMoves(r, c, gameState.board);
+                        moves.forEach(m => allMoves.push({ fr: r, fc: c, tr: m.r, tc: m.c, type: m.type }));
+                    }
+                }
+            }
+            if (allMoves.length === 0) return null;
+
+            allMoves.forEach(m => {
+                let mScore = 0;
+                const piece = gameState.board[m.fr][m.fc];
+                const target = gameState.board[m.tr][m.tc];
+                
+                if (target) {
+                    mScore += (PIECES[Object.keys(PIECES).find(k=>PIECES[k].id===target.type)]?.val || 0) * 1.5;
+                }
+                if ((piece.type === 'B' || piece.type === 'M') && m.tr === (side === 'sente' ? 0 : BOARD_SIZE - 1)) {
+                    mScore += 500;
+                }
+                const enemyKing = findKing(side === 'sente' ? 'gote' : 'sente', gameState.board);
+                if (enemyKing) {
+                    const distBefore = Math.abs(m.fr - enemyKing.r) + Math.abs(m.fc - enemyKing.c);
+                    const distAfter = Math.abs(m.tr - enemyKing.r) + Math.abs(m.tc - enemyKing.c);
+                    mScore += (distBefore - distAfter) * 30;
+                }
+                if (piece.type === 'B' && (gameState.terrain[m.tr][m.tc] === 'river' || gameState.terrain[m.tr][m.tc] === 'building')) {
+                    mScore += 150;
+                }
+                m.score = mScore;
+            });
+
+            allMoves.sort((a, b) => b.score - a.score);
+            if (level === 1) return allMoves[Math.floor(Math.random() * Math.min(allMoves.length, 10))];
+            if (level === 2) return allMoves[Math.floor(Math.random() * Math.min(allMoves.length, 3))];
+            return allMoves[0];
+        }
+
+        function findKing(side, board) {
+            for(let r=0; r<BOARD_SIZE; r++)
+                for(let c=0; c<BOARD_SIZE; c++)
+                    if (board[r][c]?.type === 'O' && board[r][c].side === side) return {r, c};
+            return null;
+        }
+
+        function updateHistoryUI() {
+            if (historyEl) historyEl.innerHTML = gameState.history.map(h => `<div class="mb-1">${h}</div>`).join('');
+        }
+
+        window.onload = function() {
+            boardEl = document.getElementById('game-board');
+            turnEl = document.getElementById('turn-indicator');
+            aiThinkingEl = document.getElementById('ai-thinking');
+            historyEl = document.getElementById('move-history');
+        };
+    </script>
+</body>
+</html>
